@@ -61,6 +61,12 @@ def on_batch(state, batch):
     orders = []
     held = dict(state.positions)
     bar_no = state.seq - state.warmup_bars
+    # Forget entry bars only once the position is actually gone. Popping
+    # at order time would reset the age clock every bar if the sell was
+    # rejected, and the age/break exits would never fire again.
+    for sym in list(entry_bar):
+        if sym not in held:
+            del entry_bar[sym]
     # Exits first. A dip position is done when the stretch has mostly
     # closed (z back above EXIT_Z), when it has had twelve bars to work
     # and has not, or when price breaks 6% below the level that looked
@@ -86,7 +92,6 @@ def on_batch(state, batch):
                     "max_slippage_bps": SLIPPAGE_BPS,
                 }
             )
-            entry_bar.pop(sym, None)
     # Entries: the most stretched liquid name first, one new position
     # per bar at most, so a market-wide flush is bought in stages over
     # several hours instead of all at the first stretched print. Size
@@ -156,7 +161,7 @@ def on_batch(state, batch):
     # cadence -- open the least stretched liquid name when flat, close
     # the oldest holding when not -- so the trade count is met with
     # real exposure changes rather than end-of-window scrambling.
-    if bar_no >= 44 and orders_placed + len(orders) < 10 and bar_no % 6 == 0:
+    if bar_no >= 32 and orders_placed + len(orders) < 12 and bar_no % 4 == 0:
         if held and not orders:
             oldest = min(held, key=lambda s: entry_bar.get(s, bar_no))
             orders.append(
@@ -167,7 +172,6 @@ def on_batch(state, batch):
                     "max_slippage_bps": SLIPPAGE_BPS,
                 }
             )
-            entry_bar.pop(oldest, None)
         elif not held and not orders:
             pool = [
                 (zscore(s) if zscore(s) is not None else 9.0, s)
